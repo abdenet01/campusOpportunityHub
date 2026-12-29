@@ -111,9 +111,14 @@
               <span class="material-symbols-outlined fs-20" aria-hidden="true">search</span>
             </a>
 
-            <a href="#notifications-section" aria-label="Notifications" title="Notifications" class="relative inline-flex items-center justify-center w-11 h-11 rounded border border-light-border d-border bg-light-surface d-bg-surface text-light-on-surface d-text-surface hover-bg-elevated d-hover-bg-elevated transition-colors duration-state-change">
-              <span class="material-symbols-outlined fs-20" aria-hidden="true">notifications</span>
-              <span class="w-2h h-2h rounded-full bg-soft-peach border border-deep-navy absolute top-2 right-2" aria-hidden="true"></span>
+            <a href="#notifications-section" aria-label="Notifications"
+                 title="Notifications"class="relative inline-flex items-center justify-center w-11 h-11 rounded border border-light-border d-border bg-light-surface d-bg-surface text-light-on-surface d-text-surface hover-bg-elevated d-hover-bg-elevated transition-colors duration-state-change">
+                 <span class="material-symbols-outlined fs-20" aria-hidden="true">notifications</span>
+                 <span id="header-notif-count"
+                      hidden
+                     class="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-soft-peach text-deep-navy font-label text-label-sm flex items-center justify-center">
+                       0
+                </span>
             </a>
 
             <!-- Theme Switcher -->

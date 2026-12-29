@@ -250,9 +250,18 @@
     deleteOpportunity: function (id) {
       return request('/opportunities/' + encodeURIComponent(id), { method: 'DELETE' });
     },
-    getAdminAnalytics: function () {
+ getAdminAnalytics: function () {
       return request('/admin/analytics');
     },
+    getAdminNotifications: function () {
+  return request('/admin/notifications');
+},
+
+markAdminNotificationsRead: function () {
+  return request('/admin/notifications/read-all', {
+    method: 'PUT'
+  });
+},
    getAdminRegistrationAnalytics: function () {
   return request('/admin/analytics/registrations');
 },

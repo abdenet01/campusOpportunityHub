@@ -553,6 +553,90 @@ function refreshPublishingAnalytics() {
     });
   }
 
+  function refreshAdminNotificationBadge() {
+  var badge = byId('admin-notification-badge');
+
+  if (!badge) return;
+
+  API.getAdminNotifications()
+    .then(function (r) {
+      if (!r.ok) {
+        console.error('Unable to load notification count:', r.error);
+        return;
+      }
+
+      var notifications = Array.isArray(r.data) ? r.data : [];
+
+      var unread = notifications.filter(function (n) {
+        return !n.read_at;
+      }).length;
+
+      badge.textContent = unread > 99 ? '99+' : String(unread);
+      badge.hidden = unread === 0;
+    })
+    .catch(function (error) {
+      console.error('Unable to load notification count:', error);
+    });
+}
+// ==========================================
+// ADMIN NOTIFICATIONS
+// ==========================================
+
+
+function loadAdminNotifications() {
+  var target = byId('admin-modal-body');
+
+  if (!target) return;
+
+  target.textContent = 'Loading notifications...';
+
+  API.getAdminNotifications()
+    .then(function (r) {
+      if (!r.ok) {
+        target.textContent =
+          r.error || 'Notifications could not be loaded.';
+        return;
+      }
+
+      var notifications = Array.isArray(r.data) ? r.data : [];
+
+      if (!notifications.length) {
+        target.textContent = 'You have no notifications.';
+        return;
+      }
+
+      target.innerHTML =
+        '<div class="flex flex-col gap-3">' +
+        notifications.map(function (n) {
+          return (
+            '<article class="p-3 rounded border border-light-border d-border">' +
+              '<div class="flex justify-between items-start gap-2">' +
+                '<strong>' + U.esc(n.title || 'Notification') + '</strong>' +
+                (!n.read_at
+                  ? '<span class="text-light-primary d-text-primary">New</span>'
+                  : '') +
+              '</div>' +
+              '<p class="mt-2">' + U.esc(n.message || '') + '</p>' +
+              '<small class="text-light-on-surface-muted d-text-muted">' +
+                U.esc(n.created_at || '') +
+              '</small>' +
+            '</article>'
+          );
+        }).join('') +
+        '</div>';
+
+      // Mark notifications as read after displaying their original status.
+      return API.markAdminNotificationsRead()
+        .then(function () {
+          refreshAdminNotificationBadge();
+        });
+    })
+    .catch(function (error) {
+      console.error('Unable to load admin notifications:', error);
+      target.textContent = 'Notifications could not be loaded.';
+    });
+}
+
   // ==========================================
   // ADMIN MODAL
   // ==========================================
@@ -583,8 +667,7 @@ function refreshPublishingAnalytics() {
     }
 
     if (title === 'Admin Notifications') {
-      target.textContent =
-        'No separate admin notification feed is configured yet. Pending opportunity submissions are shown on the dashboard.';
+         loadAdminNotifications();
     }
 
     if (title === 'Admin Profile') {
@@ -654,7 +737,13 @@ function refreshPublishingAnalytics() {
     if (window.CampusHubHydrateUser) {
       window.CampusHubHydrateUser(r.user);
     }
-
+    refreshAdminNotificationBadge();
+    if (!window.adminNotificationTimer) {
+  window.adminNotificationTimer = window.setInterval(
+    refreshAdminNotificationBadge,
+    30000
+  );
+}
     refreshAnalytics();
     refreshCategoryAnalytics();
      refreshRegistrationAnalytics();

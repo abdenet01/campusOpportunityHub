@@ -155,27 +155,37 @@
   // ==========================================
 
   function renderNotifications(items) {
-    setText(
-      'sidebar-notif-count',
-      items.filter(function (n) {
-        return !n.read_at;
-      }).length
-    );
+  items = Array.isArray(items) ? items : [];
 
-    var list = el('notif-list');
+  var unread = items.filter(function (n) {
+    return !n.read_at;
+  }).length;
 
-    if (list) {
-      list.innerHTML = items.slice(0, 4).map(function (n) {
-        return (
-          '<li class="notif-item p-gutter-md rounded border border-light-border d-border">' +
-            esc(n.message || n.title || 'Notification') +
-          '</li>'
-        );
-      }).join('') ||
-      '<li class="text-light-on-surface-muted d-text-muted">No notifications.</li>';
-    }
+  // Update sidebar count.
+  setText('sidebar-notif-count', unread);
+
+  // Update header badge.
+  var headerBadge = el('header-notif-count');
+
+  if (headerBadge) {
+    headerBadge.textContent = unread > 99 ? '99+' : String(unread);
+    headerBadge.hidden = unread === 0;
   }
 
+  // Display notifications.
+  var list = el('notif-list');
+
+  if (list) {
+    list.innerHTML = items.slice(0, 4).map(function (n) {
+      return (
+        '<li class="notif-item p-gutter-md rounded border border-light-border d-border">' +
+          esc(n.message || n.title || 'Notification') +
+        '</li>'
+      );
+    }).join('') ||
+    '<li class="text-light-on-surface-muted d-text-muted">No notifications.</li>';
+  }
+}
   // ==========================================
   // MY SUBMITTED OPPORTUNITIES
   // ==========================================
@@ -293,22 +303,23 @@
   // ==========================================
 
   function markAllRead() {
-    API.markAllNotificationsRead().then(function (r) {
-      if (!r.ok) {
-        alert(r.error || 'Could not update notifications.');
-        return;
+  API.markAllNotificationsRead().then(function (r) {
+    if (!r.ok) {
+      alert(r.error || 'Could not update notifications.');
+      return;
+    }
+
+    // Refresh notifications and both badge counts.
+    API.getNotifications().then(function (result) {
+      if (result.ok) {
+        renderNotifications(result.data || []);
       }
-
-      setText('sidebar-notif-count', '0');
-
-      document.querySelectorAll('.notif-item').forEach(function (n) {
-        n.classList.remove(
-          'bg-light-surface-elevated',
-          'd-bg-elevated'
-        );
-      });
     });
-  }
+  }).catch(function (error) {
+    console.error('Unable to mark notifications as read:', error);
+    alert('Could not update notifications.');
+  });
+}
 
   // ==========================================
   // MODALS AND MOBILE SIDEBAR
@@ -495,6 +506,21 @@
     );
   });
 
+  // ==========================================
+// AUTO-REFRESH NOTIFICATIONS
+// ==========================================
+
+if (!window.studentNotificationTimer) {
+  window.studentNotificationTimer = window.setInterval(function () {
+    API.getNotifications().then(function (r) {
+      if (r.ok) {
+        renderNotifications(r.data || []);
+      }
+    }).catch(function (error) {
+      console.error('Unable to refresh notifications:', error);
+    });
+  }, 30000);
+}
   // ==========================================
   // RECENT ACTIVITY
   // ==========================================

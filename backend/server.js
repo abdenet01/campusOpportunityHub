@@ -571,7 +571,24 @@ app.post('/api/opportunities', authenticate, requireAdmin, (req, res, next) => {
             req.user.id
           ]
         );
+       if (status === 'published') {
+  const students = await connection.execute(
+    `SELECT id FROM users
+     WHERE role = 'student' AND status = 'active'`
+  );
 
+  for (const student of students[0]) {
+    await connection.execute(
+      `INSERT INTO notifications (user_id, title, message)
+       VALUES (?, ?, ?)`,
+      [
+        student.id,
+        'New opportunity published',
+        `A new opportunity "${cleanText(req.body.title, 190)}" from ${cleanText(req.body.organization, 190)} has been published.`
+      ]
+    );
+  }
+}
         await replaceQuestions(
           connection,
           insert[0].insertId,
@@ -756,6 +773,25 @@ app.put('/api/opportunities/:id', authenticate, requireAdmin, (req, res, next) =
         if (Array.isArray(req.body.questions)) {
           await replaceQuestions(connection, id, req.body.questions);
         }
+        // Notify active students only when an opportunity becomes published.
+if (current.status !== 'published' && values.status === 'published') {
+  const students = await connection.execute(
+    `SELECT id FROM users
+     WHERE role = 'student' AND status = 'active'`
+  );
+
+  for (const student of students[0]) {
+    await connection.execute(
+      `INSERT INTO notifications (user_id, title, message)
+       VALUES (?, ?, ?)`,
+      [
+        student.id,
+        'New opportunity published',
+        `A new opportunity "${values.title}" from ${values.organization} has been published.`
+      ]
+    );
+  }
+}
       });
 
       res.json({
@@ -964,28 +1000,101 @@ app.get('/api/student/notifications', authenticate, async (req, res) => {
   res.json({ ok: true, data: rows });
 });
 
+
+app.get('/api/admin/notifications', authenticate, requireAdmin, async (req, res) => {
+  const rows = await db.query(
+    `SELECT id, title, message, read_at, created_at
+     FROM notifications
+     WHERE user_id = ?
+     ORDER BY created_at DESC`,
+    [req.user.id]
+  );
+
+  res.json({ ok: true, data: rows });
+});
+
+
+app.put('/api/admin/notifications/read-all', authenticate, requireAdmin, async (req, res) => {
+  await db.query(
+    `UPDATE notifications
+     SET read_at = CURRENT_TIMESTAMP
+     WHERE user_id = ? AND read_at IS NULL`,
+    [req.user.id]
+  );
+
+  res.json({
+    ok: true,
+    message: 'Notifications marked read.'
+  });
+});
+
+
 app.put('/api/student/notifications/read-all', authenticate, async (req, res) => {
   await db.query('UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE user_id=? AND read_at IS NULL', [req.user.id]);
   res.json({ ok: true, message: 'Notifications marked read.' });
 });
 
+
 app.post('/api/student/submissions', authenticate, async (req, res) => {
   const title = cleanText(req.body.title, 190);
   const organization = cleanText(req.body.organization, 190);
-  if (!title || !organization) return sendError(res, 400, 'Title and organization are required.');
-  if (!isValidDateOrEmpty(req.body.deadline)) return sendError(res, 400, 'Deadline must be a valid date in YYYY-MM-DD format.');
-  if (!isHttpUrl(req.body.apply_url) || !isHttpUrl(req.body.source_url)) return sendError(res, 400, 'URLs must be valid http:// or https:// addresses.');
+
+  if (!title || !organization) {
+    return sendError(res, 400, 'Title and organization are required.');
+  }
+
+  if (!isValidDateOrEmpty(req.body.deadline)) {
+    return sendError(res, 400, 'Deadline must be a valid date in YYYY-MM-DD format.');
+  }
+
+  if (!isHttpUrl(req.body.apply_url) || !isHttpUrl(req.body.source_url)) {
+    return sendError(res, 400, 'URLs must be valid http:// or https:// addresses.');
+  }
+
   const result = await db.query(
     `INSERT INTO opportunity_submissions
      (submitted_by, category_name, title, organization, location, deadline, description, eligibility, skills, apply_url, source_url, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-    [req.user.id, cleanText(req.body.category_name, 120), title, organization,
-      cleanText(req.body.location, 190), req.body.deadline || null, cleanText(req.body.description, 5000),
-      cleanText(req.body.eligibility, 3000), cleanText(req.body.skills, 1000),
-      cleanText(req.body.apply_url, 500), cleanText(req.body.source_url, 500)]
+    [
+      req.user.id,
+      cleanText(req.body.category_name, 120),
+      title,
+      organization,
+      cleanText(req.body.location, 190),
+      req.body.deadline || null,
+      cleanText(req.body.description, 5000),
+      cleanText(req.body.eligibility, 3000),
+      cleanText(req.body.skills, 1000),
+      cleanText(req.body.apply_url, 500),
+      cleanText(req.body.source_url, 500)
+    ]
   );
-  res.status(201).json({ ok: true, id: result.insertId });
+
+  // Notify all active administrators about the new submission.
+  const admins = await db.query(
+    `SELECT id FROM users
+     WHERE role = 'admin' AND status = 'active'`
+  );
+
+  for (const admin of admins) {
+    await db.query(
+      `INSERT INTO notifications (user_id, title, message)
+       VALUES (?, ?, ?)`,
+      [
+        admin.id,
+        'New opportunity submission',
+        `A student has submitted "${title}" from ${organization}. It is waiting for your review.`
+      ]
+    );
+  }
+
+  res.status(201).json({
+    ok: true,
+    id: result.insertId,
+    message: 'Opportunity submitted successfully.'
+  });
 });
+
 
 // Get submissions made by the currently logged-in student
 app.get('/api/student/submissions', authenticate, async (req, res) => {
@@ -1217,52 +1326,93 @@ app.get('/api/admin/submissions', authenticate, requireAdmin, async (req, res) =
   res.json({ ok: true, data: rows });
 });
 
+
 app.put('/api/admin/submissions/:id/decision', authenticate, requireAdmin, async (req, res) => {
   const decision = ['approved', 'rejected'].includes(req.body.decision) ? req.body.decision : '';
-  if (!decision) return sendError(res, 400, 'Decision must be approved or rejected.');
-  const rows = await db.query('SELECT * FROM opportunity_submissions WHERE id=? AND status=? LIMIT 1',
-    [req.params.id, 'pending']);
-  if (!rows.length) return sendError(res, 404, 'Pending submission not found.');
+
+  if (!decision) {
+    return sendError(res, 400, 'Decision must be approved or rejected.');
+  }
+
+  const rows = await db.query(
+    'SELECT * FROM opportunity_submissions WHERE id=? AND status=? LIMIT 1',
+    [req.params.id, 'pending']
+  );
+
+  if (!rows.length) {
+    return sendError(res, 404, 'Pending submission not found.');
+  }
+
+  const submission = rows[0];
 
   await db.transaction(async (connection) => {
     await connection.execute(
       'UPDATE opportunity_submissions SET status=?, reviewer_note=?, reviewed_at=CURRENT_TIMESTAMP WHERE id=?',
       [decision, cleanText(req.body.reviewer_note, 3000), req.params.id]
     );
+
     if (decision === 'approved') {
-      const submission = rows[0];
-      let category = await connection.execute('SELECT id FROM categories WHERE name=? LIMIT 1', [submission.category_name]);
+      let category = await connection.execute(
+        'SELECT id FROM categories WHERE name=? LIMIT 1',
+        [submission.category_name]
+      );
+
       let categoryId = category[0][0] ? category[0][0].id : null;
+
       if (!categoryId) {
-        const created = await connection.execute('INSERT INTO categories (name, status) VALUES (?, ?)',
-          [submission.category_name || 'General', 'active']);
+        const created = await connection.execute(
+          'INSERT INTO categories (name, status) VALUES (?, ?)',
+          [submission.category_name || 'General', 'active']
+        );
+
         categoryId = created[0].insertId;
       }
 
-await connection.execute(
-  `INSERT INTO opportunities
-   (category_id, title, organization, location, deadline, description, eligibility, skills, apply_url, source_url, status, created_by, source_submission_id)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?)`,
-  [
-    categoryId,
-    submission.title,
-    submission.organization,
-    submission.location,
-    submission.deadline,
-    submission.description,
-    submission.eligibility,
-    submission.skills,
-    submission.apply_url,
-    submission.source_url,
-    req.user.id,
-    submission.id
-  ]
-);
-
+      await connection.execute(
+        `INSERT INTO opportunities
+         (category_id, title, organization, location, deadline, description, eligibility, skills, apply_url, source_url, status, created_by, source_submission_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?)`,
+        [
+          categoryId,
+          submission.title,
+          submission.organization,
+          submission.location,
+          submission.deadline,
+          submission.description,
+          submission.eligibility,
+          submission.skills,
+          submission.apply_url,
+          submission.source_url,
+          req.user.id,
+          submission.id
+        ]
+      );
     }
+
+    // Notify the student about the administrator's decision.
+    const notificationTitle = decision === 'approved'
+      ? 'Opportunity submission approved'
+      : 'Opportunity submission rejected';
+
+    const notificationMessage = decision === 'approved'
+      ? `Your opportunity "${submission.title}" has been approved and published.`
+      : `Your opportunity "${submission.title}" was rejected. Review the administrator's feedback for more information.`;
+
+    await connection.execute(
+      `INSERT INTO notifications (user_id, title, message)
+       VALUES (?, ?, ?)`,
+      [submission.submitted_by, notificationTitle, notificationMessage]
+    );
   });
-  res.json({ ok: true, message: decision === 'approved' ? 'Submission approved and published.' : 'Submission rejected.' });
+
+  res.json({
+    ok: true,
+    message: decision === 'approved'
+      ? 'Submission approved and published.'
+      : 'Submission rejected.'
+  });
 });
+
 
 app.get('/api/admin/settings', authenticate, requireAdmin, async (req, res) => {
   const rows = await db.query('SELECT setting_key, setting_value FROM site_settings');
