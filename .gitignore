@@ -1,0 +1,25 @@
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Private documents and uploads
+backend/private-uploads/
+frontend/uploads/profile-pictures/*
+!frontend/uploads/profile-pictures/.gitkeep
+frontend/uploads/opportunity-logos/*
+!frontend/uploads/opportunity-logos/.gitkeep
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
